@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../data/services/booking_api_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_sizes.dart';
 import '../../utils/app_fonts.dart';
@@ -8,10 +9,16 @@ import '../../widgets/base_scaffold.dart';
 
 class BookSessionView extends StatefulWidget {
   final CounsellorModel counsellor;
+  final String? serviceTitle;
+  final String? serviceType;
+  final String? initialSubService;
 
   const BookSessionView({
     super.key,
     required this.counsellor,
+    this.serviceTitle,
+    this.serviceType,
+    this.initialSubService,
   });
 
   @override
@@ -19,8 +26,13 @@ class BookSessionView extends StatefulWidget {
 }
 
 class _BookSessionViewState extends State<BookSessionView> {
+  final BookingApiService _bookingApiService = BookingApiService();
   DateTime? selectedDate;
   String? selectedTime;
+  final Set<String> _selectedSubServices = <String>{};
+  bool _slotsLoading = false;
+  Set<String> _bookedTimeKeys = <String>{};
+  List<String> _dayTimeSlots = const <String>[];
   late DateTime _focusedDate;
 
   @override
@@ -29,12 +41,15 @@ class _BookSessionViewState extends State<BookSessionView> {
     final now = DateTime.now();
     _focusedDate = DateTime(now.year, now.month);
     selectedDate = now;
+    final options = _subServiceOptions;
+    if (widget.initialSubService != null && options.contains(widget.initialSubService)) {
+      _selectedSubServices.add(widget.initialSubService!);
+    } else if (options.isNotEmpty) {
+      _selectedSubServices.add(options.first);
+    }
+    _rebuildTimeSlots();
+    _loadBookedSlotsForDate();
   }
-
-  final List<String> timeSlots = [
-    '10:00 AM', '11:30 AM', '01:00 PM',
-    '02:00 PM', '03:30 PM', '05:00 PM',
-  ];
 
   final List<String> _months = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -77,6 +92,141 @@ class _BookSessionViewState extends State<BookSessionView> {
       return slotTime.isBefore(now);
     } catch (e) {
       return false;
+    }
+  }
+
+  List<String> get _subServiceOptions {
+    final set = <String>{};
+    set.addAll(widget.counsellor.offeredServices.where((e) => e.trim().isNotEmpty));
+    set.addAll(widget.counsellor.expertise.where((e) => e.trim().isNotEmpty));
+    return set.toList();
+  }
+
+  String _slotKeyFromLabel(String label) {
+    try {
+      final parts = label.split(' ');
+      final hm = parts.first.split(':');
+      int hour = int.parse(hm[0]);
+      final minute = int.parse(hm[1]);
+      final meridiem = parts.length > 1 ? parts[1].toUpperCase() : 'AM';
+      if (meridiem == 'PM' && hour != 12) hour += 12;
+      if (meridiem == 'AM' && hour == 12) hour = 0;
+      return '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+    } catch (_) {
+      return label;
+    }
+  }
+
+  String _weekdayName(DateTime date) {
+    const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+    return days[date.weekday - 1];
+  }
+
+  String _formatIsoDate(DateTime date) {
+    final y = date.year.toString().padLeft(4, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  String _toTimeLabel(int hour, int minute) {
+    final h = hour % 12 == 0 ? 12 : hour % 12;
+    final m = minute.toString().padLeft(2, '0');
+    final suffix = hour >= 12 ? 'PM' : 'AM';
+    return '$h:$m $suffix';
+  }
+
+  List<String> _slotsFromRange(String start, String end) {
+    int? parseHourMinute(String value, int index) {
+      final parts = value.split(':');
+      if (parts.length < 2) return null;
+      return int.tryParse(parts[index]);
+    }
+
+    final sh = parseHourMinute(start, 0);
+    final sm = parseHourMinute(start, 1);
+    final eh = parseHourMinute(end, 0);
+    final em = parseHourMinute(end, 1);
+    if (sh == null || sm == null || eh == null || em == null) return const <String>[];
+
+    final startMinutes = sh * 60 + sm;
+    final endMinutes = eh * 60 + em;
+    if (endMinutes <= startMinutes) return const <String>[];
+
+    final slots = <String>[];
+    for (int t = startMinutes; t < endMinutes; t += 30) {
+      final hour = t ~/ 60;
+      final minute = t % 60;
+      slots.add(_toTimeLabel(hour, minute));
+    }
+    return slots;
+  }
+
+  void _rebuildTimeSlots() {
+    if (selectedDate == null) {
+      _dayTimeSlots = const <String>[];
+      return;
+    }
+    final weekday = _weekdayName(selectedDate!);
+    final slots = <String>{};
+    for (final slot in widget.counsellor.availabilitySlots) {
+      final day = (slot['day_of_week'] ?? '').toString().toLowerCase();
+      final isActive = (slot['is_active'] == 1 || slot['is_active'] == true || slot['is_active']?.toString() == '1');
+      if (!isActive || day != weekday) continue;
+      final start = (slot['start_time'] ?? '').toString();
+      final end = (slot['end_time'] ?? '').toString();
+      slots.addAll(_slotsFromRange(start, end));
+    }
+    _dayTimeSlots = slots.toList()..sort((a, b) => _slotKeyFromLabel(a).compareTo(_slotKeyFromLabel(b)));
+    if (selectedTime != null && !_dayTimeSlots.contains(selectedTime)) {
+      selectedTime = null;
+    }
+  }
+
+  Future<void> _loadBookedSlotsForDate() async {
+    if (selectedDate == null || (widget.counsellor.id ?? '').isEmpty) {
+      if (mounted) {
+        setState(() {
+          _bookedTimeKeys = <String>{};
+          _slotsLoading = false;
+        });
+      }
+      return;
+    }
+    setState(() => _slotsLoading = true);
+    try {
+      final date = _formatIsoDate(selectedDate!);
+      final response = await _bookingApiService.getBookedSlotsByCounselor(
+        counselorId: widget.counsellor.id!,
+        date: date,
+      );
+      final raw = response['booked_slots'] ?? response['data'];
+      final list = raw is List ? raw : const [];
+      final keys = <String>{};
+      for (final item in list) {
+        if (item is Map) {
+          final map = item.cast<String, dynamic>();
+          final timeValue = (map['slot_time'] ?? map['time'] ?? map['start_time'] ?? '').toString();
+          if (timeValue.isNotEmpty) {
+            final key = timeValue.length >= 5 ? timeValue.substring(0, 5) : timeValue;
+            keys.add(key);
+          }
+        } else if (item is String && item.isNotEmpty) {
+          final key = item.length >= 5 ? item.substring(0, 5) : item;
+          keys.add(key);
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _bookedTimeKeys = keys;
+        _slotsLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _bookedTimeKeys = <String>{};
+        _slotsLoading = false;
+      });
     }
   }
 
@@ -191,6 +341,59 @@ class _BookSessionViewState extends State<BookSessionView> {
 
             const SizedBox(height: 24),
 
+            if (_subServiceOptions.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSizes.p16),
+                child: Row(
+                  children: [
+                    const Icon(Icons.tune, color: AppColors.primaryGreen, size: 20),
+                    const SizedBox(width: 10),
+                    const Text('Select Expertise', style: AppFonts.sectionHeading),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSizes.p16),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _subServiceOptions.map((option) {
+                    final selected = _selectedSubServices.contains(option);
+                    return GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          if (selected) {
+                            _selectedSubServices.remove(option);
+                          } else {
+                            _selectedSubServices.add(option);
+                          }
+                        });
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: selected ? AppColors.successGreen : Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: selected ? AppColors.primaryGreen : AppColors.cardBorder,
+                          ),
+                        ),
+                        child: Text(
+                          option,
+                          style: AppFonts.welcomeLabel.copyWith(
+                            color: selected ? AppColors.primaryGreen : AppColors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: 24),
+            ],
+
             // Select Time
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSizes.p16),
@@ -214,20 +417,20 @@ class _BookSessionViewState extends State<BookSessionView> {
                   mainAxisSpacing: 12,
                   childAspectRatio: 2.2,
                 ),
-                itemCount: timeSlots.length,
+                itemCount: _dayTimeSlots.length,
                 itemBuilder: (context, index) {
-                  final time = timeSlots[index];
+                  final time = _dayTimeSlots[index];
                   final isSelected = selectedTime == time;
                   final isPast = _isTimeSlotInPast(time);
-                  // Disabling past slots and one mock disabled slot for demo purposes
-                  final isDisabled = time == '03:30 PM' || isPast; 
+                  final isBooked = _bookedTimeKeys.contains(_slotKeyFromLabel(time));
+                  final isDisabled = isPast || isBooked || _slotsLoading;
 
                   return GestureDetector(
                     onTap: isDisabled ? null : () => setState(() => selectedTime = time),
                     child: Container(
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: isSelected ? AppColors.successGreen : Colors.white,
+                        color: isSelected ? AppColors.primaryGreen : Colors.white,
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: isSelected ? AppColors.primaryGreen : AppColors.cardBorder,
@@ -239,7 +442,7 @@ class _BookSessionViewState extends State<BookSessionView> {
                         style: AppFonts.welcomeLabel.copyWith(
                           color: isDisabled 
                               ? AppColors.textMuted.withOpacity(0.5) 
-                              : (isSelected ? AppColors.primaryGreen : AppColors.textPrimary),
+                              : (isSelected ? Colors.white : AppColors.textPrimary),
                           fontSize: 13,
                           fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
                         ),
@@ -249,6 +452,19 @@ class _BookSessionViewState extends State<BookSessionView> {
                 },
               ),
             ),
+            if (_slotsLoading)
+              const Padding(
+                padding: EdgeInsets.only(top: 10),
+                child: Center(child: CircularProgressIndicator(color: AppColors.primaryGreen)),
+              ),
+            if (!_slotsLoading && _dayTimeSlots.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  'No available slots for selected date.',
+                  style: AppFonts.welcomeLabel.copyWith(color: AppColors.textSecondary),
+                ),
+              ),
 
             const SizedBox(height: 40),
 
@@ -265,7 +481,9 @@ class _BookSessionViewState extends State<BookSessionView> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: ElevatedButton(
-                  onPressed: () {
+                  onPressed: (selectedDate == null || selectedTime == null || _slotsLoading)
+                      ? null
+                      : () {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
@@ -273,6 +491,14 @@ class _BookSessionViewState extends State<BookSessionView> {
                           counsellor: widget.counsellor,
                           date: '${_months[(selectedDate ?? DateTime.now()).month - 1]} ${(selectedDate ?? DateTime.now()).day}, ${(selectedDate ?? DateTime.now()).year}',
                           time: selectedTime ?? '11:30 AM',
+                          bookingDateIso: _formatIsoDate(selectedDate ?? DateTime.now()),
+                          bookingTime24: _slotKeyFromLabel(selectedTime ?? '11:30 AM'),
+                          counsellorId: widget.counsellor.id ?? '',
+                          parentService: (widget.serviceType ?? widget.serviceTitle ?? 'General Guidance').trim(),
+                          serviceType: _selectedSubServices.isNotEmpty
+                              ? _selectedSubServices.join(', ')
+                              : (widget.serviceType ?? widget.serviceTitle ?? 'General Guidance'),
+                          selectedExpertise: _selectedSubServices.toList(),
                         ),
                       ),
                     );
@@ -363,7 +589,16 @@ class _BookSessionViewState extends State<BookSessionView> {
             final isPastDate = cellDate.isBefore(today);
 
             return GestureDetector(
-              onTap: isPastDate ? null : () => setState(() => selectedDate = cellDate),
+              onTap: isPastDate
+                  ? null
+                  : () {
+                      setState(() {
+                        selectedDate = cellDate;
+                        selectedTime = null;
+                        _rebuildTimeSlots();
+                      });
+                      _loadBookedSlotsForDate();
+                    },
               child: Container(
                 alignment: Alignment.center,
                 decoration: BoxDecoration(

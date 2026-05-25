@@ -4,7 +4,24 @@ import '../../../utils/app_fonts.dart';
 import '../../../utils/app_sizes.dart';
 
 class ServicesHeroSection extends StatelessWidget {
-  const ServicesHeroSection({super.key});
+  final VoidCallback? onBookSessionTap;
+  final VoidCallback? onScholarshipsTap;
+  final List<String> serviceTypeChips;
+  final String selectedServiceType;
+  final ValueChanged<String>? onServiceTypeSelected;
+  final TextEditingController? searchController;
+  final VoidCallback? onSearch;
+
+  const ServicesHeroSection({
+    super.key,
+    this.onBookSessionTap,
+    this.onScholarshipsTap,
+    this.serviceTypeChips = const ['All Services'],
+    this.selectedServiceType = 'All Services',
+    this.onServiceTypeSelected,
+    this.searchController,
+    this.onSearch,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -171,28 +188,45 @@ class ServicesHeroSection extends StatelessWidget {
                           const Icon(Icons.search, color: AppColors.textMuted, size: 20),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              'Search services, scholarships...',
+                            child: TextField(
+                              controller: searchController,
+                              onSubmitted: onSearch == null ? null : (_) => onSearch!(),
+                              textInputAction: TextInputAction.search,
                               style: AppFonts.detailLabel.copyWith(
-                                color: AppColors.textMuted,
+                                color: AppColors.textPrimary,
                                 fontSize: 13,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Search by service title...',
+                                hintStyle: AppFonts.detailLabel.copyWith(
+                                  color: AppColors.textMuted,
+                                  fontSize: 13,
+                                ),
+                                border: InputBorder.none,
+                                isDense: true,
+                                contentPadding: EdgeInsets.zero,
                               ),
                             ),
                           ),
-                          Container(
-                            margin: const EdgeInsets.all(6),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryGreen,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              'Search',
-                              style: AppFonts.detailLabel.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
+                          GestureDetector(
+                            onTap: onSearch,
+                            child: Container(
+                              margin: const EdgeInsets.all(6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryGreen,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'Search',
+                                style: AppFonts.detailLabel.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
                               ),
                             ),
                           ),
@@ -207,7 +241,7 @@ class ServicesHeroSection extends StatelessWidget {
                       children: [
                         Expanded(
                           child: ElevatedButton.icon(
-                            onPressed: () {},
+                            onPressed: onBookSessionTap,
                             icon: const Icon(Icons.calendar_today_outlined,
                                 size: 15, color: Colors.white),
                             label: Text(
@@ -234,7 +268,7 @@ class ServicesHeroSection extends StatelessWidget {
                         const SizedBox(width: 12),
                         Expanded(
                           child: ElevatedButton.icon(
-                            onPressed: () {},
+                            onPressed: onScholarshipsTap,
                             icon: const Icon(Icons.school_outlined,
                                 size: 15, color: Color(0xFF014D27)),
                             label: Text(
@@ -272,13 +306,15 @@ class ServicesHeroSection extends StatelessWidget {
           child: ListView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: AppSizes.p4),
-            children: const [
-              _CategoryChip(label: '🌍 Study Abroad', isSelected: true),
-              _CategoryChip(label: '💼 Career Guidance'),
-              _CategoryChip(label: '📝 Visa Support'),
-              _CategoryChip(label: '🎓 Scholarships'),
-              _CategoryChip(label: '🤝 Counselling'),
-            ],
+            children: serviceTypeChips
+                .map(
+                  (chip) => _CategoryChip(
+                    label: chip,
+                    isSelected: chip == selectedServiceType,
+                    onTap: onServiceTypeSelected == null ? null : () => onServiceTypeSelected!(chip),
+                  ),
+                )
+                .toList(),
           ),
         ),
       ],
@@ -317,37 +353,67 @@ class ServicesHeroSection extends StatelessWidget {
 class _CategoryChip extends StatelessWidget {
   final String label;
   final bool isSelected;
+  final VoidCallback? onTap;
 
-  const _CategoryChip({required this.label, this.isSelected = false});
+  const _CategoryChip({
+    required this.label,
+    this.isSelected = false,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(right: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: isSelected ? AppColors.primaryGreen : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isSelected ? AppColors.primaryGreen : AppColors.cardBorder,
+    final icon = _iconForLabel(label);
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.primaryGreen : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isSelected ? AppColors.primaryGreen : AppColors.cardBorder,
+          ),
+          boxShadow: [
+            if (!isSelected)
+              BoxShadow(
+                color: Colors.black.withOpacity(0.03),
+                blurRadius: 4,
+                offset: const Offset(0, 2),
+              ),
+          ],
         ),
-        boxShadow: [
-          if (!isSelected)
-            BoxShadow(
-              color: Colors.black.withOpacity(0.03),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: isSelected ? Colors.white : AppColors.textSecondary,
             ),
-        ],
-      ),
-      child: Text(
-        label,
-        style: AppFonts.detailLabel.copyWith(
-          color: isSelected ? Colors.white : AppColors.textSecondary,
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-          fontSize: 11,
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: AppFonts.detailLabel.copyWith(
+                color: isSelected ? Colors.white : AppColors.textSecondary,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                fontSize: 11,
+              ),
+            ),
+          ],
         ),
       ),
     );
+  }
+
+  IconData _iconForLabel(String rawLabel) {
+    final label = rawLabel.toLowerCase().trim();
+    if (label == 'all services') return Icons.grid_view_rounded;
+    if (label.contains('counsel')) return Icons.support_agent_outlined;
+    if (label.contains('scholar')) return Icons.school_outlined;
+    if (label.contains('job')) return Icons.work_outline_rounded;
+    if (label.contains('business')) return Icons.business_center_outlined;
+    return Icons.category_outlined;
   }
 }

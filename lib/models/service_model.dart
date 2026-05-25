@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 class ServiceModel {
+  final String? identifier;
+  final String? serviceType;
   final String title;
   final String subtitle;
   final IconData icon;
@@ -9,6 +11,8 @@ class ServiceModel {
   final List<String> helpPoints;
 
   const ServiceModel({
+    this.identifier,
+    this.serviceType,
     required this.title,
     required this.subtitle,
     required this.icon,

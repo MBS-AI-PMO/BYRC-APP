@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../utils/app_colors.dart';
 import '../../../utils/app_sizes.dart';
 import '../../../utils/app_fonts.dart';
@@ -9,12 +10,14 @@ class BookingSuccessSheet extends StatelessWidget {
   final CounsellorModel counsellor;
   final String date;
   final String time;
+  final String? meetingLink;
 
   const BookingSuccessSheet({
     super.key,
     required this.counsellor,
     required this.date,
     required this.time,
+    this.meetingLink,
   });
 
   @override
@@ -152,6 +155,25 @@ class BookingSuccessSheet extends StatelessWidget {
             child: Text('Go to Dashboard', style: AppFonts.metricValue.copyWith(color: Colors.white)),
           ),
           const SizedBox(height: 12),
+          if ((meetingLink ?? '').trim().isNotEmpty)
+            TextButton.icon(
+              onPressed: () async {
+                final uri = Uri.tryParse(meetingLink!.trim());
+                if (uri != null) {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                }
+              },
+              icon: const Icon(Icons.link, size: 18, color: AppColors.primaryGreen),
+              label: Text(
+                'Join Zoom Meeting',
+                style: AppFonts.welcomeLabel.copyWith(
+                  color: AppColors.primaryGreen,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+          if ((meetingLink ?? '').trim().isNotEmpty) const SizedBox(height: 8),
           TextButton.icon(
             onPressed: () {},
             icon: const Icon(Icons.calendar_today_outlined, size: 18, color: AppColors.primaryGreen),

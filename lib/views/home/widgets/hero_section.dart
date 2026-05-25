@@ -5,7 +5,9 @@ import '../../../utils/app_sizes.dart';
 import '../../../utils/app_fonts.dart';
 
 class HeroSection extends StatelessWidget {
-  const HeroSection({super.key});
+  final VoidCallback? onGetStartedTap;
+
+  const HeroSection({super.key, this.onGetStartedTap});
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +53,7 @@ class HeroSection extends StatelessWidget {
             SizedBox(
               width: MediaQuery.of(context).size.width * 0.35,
               child: ElevatedButton(
-                onPressed: () {},
+                onPressed: onGetStartedTap,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryGreen,
                   foregroundColor: Colors.white,

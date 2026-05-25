@@ -1,13 +1,19 @@
 import 'package:flutter/material.dart';
 import '../utils/app_colors.dart';
 import '../utils/app_fonts.dart';
+import '../utils/logout_helper.dart';
+import 'notification_bell_button.dart';
 
 class CustomGradientAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String title;
+  final bool showNotifications;
+  final bool showAccountMenu;
 
   const CustomGradientAppBar({
     super.key,
     required this.title,
+    this.showNotifications = true,
+    this.showAccountMenu = true,
   });
 
   @override
@@ -23,18 +29,27 @@ class CustomGradientAppBar extends StatelessWidget implements PreferredSizeWidge
       child: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: const Icon(Icons.menu, color: Colors.white),
+        leading: showAccountMenu
+            ? IconButton(
+                icon: const Icon(Icons.menu, color: Colors.white),
+                onPressed: () => LogoutHelper.showAccountMenu(context),
+              )
+            : const SizedBox(width: 8),
         title: Text(
           title,
           style: AppFonts.homeAppBarTitle,
         ),
         centerTitle: true,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.notifications_none_outlined, color: Colors.white),
-            onPressed: () {},
-          ),
-          const SizedBox(width: 8),
+          if (showNotifications)
+            const Padding(
+              padding: EdgeInsets.only(right: 8),
+              child: NotificationBellButton(
+                iconColor: Colors.white,
+                backgroundColor: Color(0x33FFFFFF),
+                borderColor: Color(0x55FFFFFF),
+              ),
+            ),
         ],
       ),
     );
