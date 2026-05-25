@@ -7,12 +7,33 @@ class AppButtons {
   static ButtonStyle primaryElevated = ElevatedButton.styleFrom(
     backgroundColor: AppColors.primaryGreen,
     foregroundColor: Colors.white,
+    disabledBackgroundColor: AppColors.primaryGreen.withValues(alpha: 0.5),
+    disabledForegroundColor: Colors.white70,
+    textStyle: const TextStyle(
+      color: Colors.white,
+      fontWeight: FontWeight.bold,
+    ),
     minimumSize: const Size(double.infinity, AppSizes.buttonHeight),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppSizes.buttonRadius),
     ),
     padding: const EdgeInsets.symmetric(horizontal: AppSizes.p16),
     elevation: 2,
+  );
+
+  /// Profile / form save buttons — green fill, white label.
+  static ButtonStyle compactGreen = ElevatedButton.styleFrom(
+    backgroundColor: AppColors.primaryGreen,
+    foregroundColor: Colors.white,
+    disabledBackgroundColor: AppColors.primaryGreen.withValues(alpha: 0.5),
+    disabledForegroundColor: Colors.white70,
+    textStyle: const TextStyle(
+      color: Colors.white,
+      fontWeight: FontWeight.bold,
+      fontSize: 13,
+    ),
+    elevation: 0,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
   );
 
   // Outlined Button Style

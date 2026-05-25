@@ -4,6 +4,7 @@ import '../utils/app_images.dart';
 import '../utils/app_sizes.dart';
 import '../utils/app_buttons.dart';
 import '../utils/app_fonts.dart';
+import '../core/services/app_state_service.dart';
 import 'auth/sign_in_view.dart'; // To navigate to SignInView
 
 class OnboardingScreen extends StatelessWidget {
@@ -95,7 +96,9 @@ class OnboardingScreen extends StatelessWidget {
 
                   // Get Started Button
                   ElevatedButton(
-                    onPressed: () {
+                    onPressed: () async {
+                      await AppStateService.instance.setOnboardingDone(true);
+                      if (!context.mounted) return;
                       Navigator.of(context).pushReplacement(
                         MaterialPageRoute(
                           builder: (context) => const SignInView(),

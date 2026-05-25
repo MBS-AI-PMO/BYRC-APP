@@ -1,20 +1,26 @@
 import '../utils/app_images.dart';
 
 class CounsellorModel {
+  final String? id;
   final String name;
   final String title;
   final double rating;
   final int reviews;
   final String imageUrl;
   final List<String> expertise;
+  final List<String> offeredServices;
+  final List<Map<String, dynamic>> availabilitySlots;
 
   CounsellorModel({
+    this.id,
     required this.name,
     required this.title,
     required this.rating,
     required this.reviews,
     required this.imageUrl,
     required this.expertise,
+    this.offeredServices = const [],
+    this.availabilitySlots = const [],
   });
 }
 

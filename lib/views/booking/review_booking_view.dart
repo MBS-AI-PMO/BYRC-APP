@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../data/services/booking_api_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_sizes.dart';
 import '../../utils/app_fonts.dart';
@@ -6,17 +7,129 @@ import '../../models/counsellor_model.dart';
 import 'widgets/booking_success_sheet.dart';
 import '../../widgets/base_scaffold.dart';
 
-class ReviewBookingView extends StatelessWidget {
-  final CounsellorModel counsellor;
+class ReviewBookingView extends StatefulWidget {
+  final CounsellorModel? counsellor;
+  final String parentService;
   final String date;
   final String time;
+  final String serviceType;
+  final String bookingDateIso;
+  final String bookingTime24;
+  final String counsellorId;
+  final List<String> selectedExpertise;
 
   const ReviewBookingView({
     super.key,
-    required this.counsellor,
-    required this.date,
-    required this.time,
+    this.counsellor,
+    this.parentService = '',
+    this.date = '',
+    this.time = '',
+    this.serviceType = '',
+    this.bookingDateIso = '',
+    this.bookingTime24 = '',
+    this.counsellorId = '',
+    this.selectedExpertise = const [],
   });
+
+  @override
+  State<ReviewBookingView> createState() => _ReviewBookingViewState();
+}
+
+class _ReviewBookingViewState extends State<ReviewBookingView> {
+  final BookingApiService _bookingApiService = BookingApiService();
+  bool _submitting = false;
+
+  CounsellorModel get _safeCounsellor {
+    return widget.counsellor ??
+        CounsellorModel(
+          name: 'Counsellor',
+          title: 'Session Expert',
+          rating: 0,
+          reviews: 0,
+          imageUrl: 'https://via.placeholder.com/300x300.png?text=Counsellor',
+          expertise: const ['General Guidance'],
+        );
+  }
+
+  String _resolveParentServiceKey(String value) {
+    final text = value.toLowerCase();
+    if (text.contains('career') || text.contains('carrer')) return 'career_counsellor';
+    if (text.contains('behav')) return 'behaviour_counselor';
+    if (text.contains('scholar') || text.contains('fellow')) return 'scholarship';
+    if (text.contains('job') || text.contains('placement') || text.contains('work')) return 'job_placement';
+    if (text.contains('startup') || text.contains('start-up')) return 'business_startups';
+    if (text.contains('business')) return 'business';
+    return value.trim().toLowerCase().replaceAll(' ', '_');
+  }
+
+  Future<void> _confirmBooking() async {
+    if (_submitting) return;
+    if (widget.counsellorId.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Counsellor not found. Please try again.')),
+      );
+      return;
+    }
+
+    setState(() => _submitting = true);
+    try {
+      final normalizedExpertise = widget.selectedExpertise
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      final parentServiceRaw = widget.parentService.trim().isNotEmpty
+          ? widget.parentService.trim()
+          : widget.serviceType.trim();
+      final parentService = _resolveParentServiceKey(parentServiceRaw);
+      final payload = <String, dynamic>{
+        'counselor_id': widget.counsellorId,
+        'counsellor_id': widget.counsellorId,
+        'date': widget.bookingDateIso,
+        'booking_date': widget.bookingDateIso,
+        'time': widget.bookingTime24,
+        'booking_time': widget.bookingTime24,
+        'slot_time': widget.bookingTime24,
+        'parent_service': parentService,
+        'parentService': parentService,
+        'service_type': widget.serviceType,
+        'sub_service': widget.serviceType,
+        'sub_services': normalizedExpertise,
+        'selected_services': normalizedExpertise,
+        'selectedServices': normalizedExpertise,
+        'selected_services_text': normalizedExpertise.join(', '),
+        'type': parentService,
+        'expertise': normalizedExpertise,
+        'selected_expertise': normalizedExpertise,
+        'platform': 'Zoom',
+        'meeting_platform': 'Zoom',
+      };
+
+      final response = await _bookingApiService.createBooking(payload);
+      final data = response['data'];
+      final map = data is Map<String, dynamic> ? data : const <String, dynamic>{};
+      final meetingLink = (map['meeting_link'] ?? map['meetingLink'] ?? map['zoom_link'] ?? '').toString();
+
+      if (!mounted) return;
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (context) => BookingSuccessSheet(
+          counsellor: _safeCounsellor,
+          date: widget.date,
+          time: widget.time,
+          meetingLink: meetingLink,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +168,7 @@ class ReviewBookingView extends StatelessWidget {
                   ClipRRect(
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
                     child: Image.network(
-                      counsellor.imageUrl,
+                      _safeCounsellor.imageUrl,
                       width: double.infinity,
                       height: 200,
                       fit: BoxFit.cover,
@@ -86,12 +199,12 @@ class ReviewBookingView extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          counsellor.name,
+                          _safeCounsellor.name,
                           style: AppFonts.metricValue.copyWith(fontSize: 22),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          counsellor.title,
+                          _safeCounsellor.title,
                           style: AppFonts.detailLabel.copyWith(fontSize: 14),
                         ),
                       ],
@@ -120,15 +233,16 @@ class ReviewBookingView extends StatelessWidget {
                   _buildDetailCard(
                     icon: Icons.calendar_today_outlined,
                     label: 'Date & Time',
-                    value: date,
-                    subValue: '$time - ${time.contains('AM') ? '02:30 PM' : '05:00 PM'}', // Example range
+                    value: widget.date,
+                    subValue:
+                        '${widget.time} - ${widget.time.contains('AM') ? '02:30 PM' : '05:00 PM'}', // Example range
                   ),
                   const SizedBox(height: 12),
                   
                   _buildDetailCard(
                     icon: Icons.business_center_outlined,
                     label: 'Service Type',
-                    value: 'Career Mapping',
+                    value: widget.serviceType,
                   ),
                   const SizedBox(height: 12),
                   
@@ -184,16 +298,7 @@ class ReviewBookingView extends StatelessWidget {
                     ),
                     child: ElevatedButton(
                       onPressed: () {
-                        showModalBottomSheet(
-                          context: context,
-                          isScrollControlled: true,
-                          backgroundColor: Colors.transparent,
-                          builder: (context) => BookingSuccessSheet(
-                            counsellor: counsellor,
-                            date: date,
-                            time: time,
-                          ),
-                        );
+                        _confirmBooking();
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.transparent,
@@ -202,7 +307,13 @@ class ReviewBookingView extends StatelessWidget {
                         minimumSize: const Size(double.infinity, 56),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
-                      child: Text('Confirm Booking', style: AppFonts.metricValue.copyWith(color: Colors.white)),
+                      child: _submitting
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : Text('Confirm Booking', style: AppFonts.metricValue.copyWith(color: Colors.white)),
                     ),
                   ),
                   const SizedBox(height: 16),

@@ -5,19 +5,23 @@ import '../utils/app_fonts.dart';
 class CustomInputField extends StatelessWidget {
   final String label;
   final String hintText;
+  final String? value;
   final bool isRequired;
   final TextEditingController? controller;
   final TextInputType? keyboardType;
   final int maxLines;
+  final bool readOnly;
 
   const CustomInputField({
     super.key,
     required this.label,
     required this.hintText,
+    this.value,
     this.isRequired = false,
     this.controller,
     this.keyboardType,
     this.maxLines = 1,
+    this.readOnly = false,
   });
 
   @override
@@ -49,6 +53,8 @@ class CustomInputField extends StatelessWidget {
         const SizedBox(height: 8),
         TextFormField(
           controller: controller,
+          initialValue: controller == null ? value : null,
+          readOnly: readOnly,
           keyboardType: keyboardType,
           maxLines: maxLines,
           style: AppFonts.welcomeLabel.copyWith(

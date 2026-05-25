@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../utils/media_url_resolver.dart';
+import '../../widgets/user_avatar.dart';
+import '../../providers/profile_provider.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_fonts.dart';
 import '../../utils/app_sizes.dart';
 import '../../widgets/custom_gradient_appbar.dart';
+import '../../utils/logout_helper.dart';
 import 'widgets/personal_details_section.dart';
 import 'widgets/education_information_section.dart';
 import 'widgets/documents_section.dart';
@@ -21,6 +26,9 @@ class _ProfileViewState extends State<ProfileView> with SingleTickerProviderStat
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<ProfileProvider>().loadAll();
+    });
   }
 
   @override
@@ -31,51 +39,123 @@ class _ProfileViewState extends State<ProfileView> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.backgroundGrey,
-      appBar: const CustomGradientAppBar(title: 'MY PROFILE'),
-      body: NestedScrollView(
-        headerSliverBuilder: (context, innerBoxIsScrolled) {
-          return [
-            SliverToBoxAdapter(
-              child: _buildProfileHeader(),
-            ),
-            SliverToBoxAdapter(
-              child: _buildCompleteionCard(),
-            ),
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: _StickyTabBarDelegate(
-                TabBar(
-                  controller: _tabController,
-                  labelColor: AppColors.primaryGreen,
-                  unselectedLabelColor: AppColors.textSecondary,
-                  indicatorColor: AppColors.primaryGreen,
-                  indicatorWeight: 2.5,
-                  labelStyle: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                  ),
-                  tabs: const [
-                    Tab(text: 'Personal'),
-                    Tab(text: 'Education'),
-                    Tab(text: 'Documents'),
-                  ],
-                ),
+    final isLoading = context.select<ProfileProvider, bool>((p) => p.isLoading);
+    final hasProfileData = context.select<ProfileProvider, bool>((p) => p.profile != null);
+    final errorMessage = context.select<ProfileProvider, String?>((p) => p.errorMessage);
+
+    if (!isLoading && !hasProfileData && errorMessage != null) {
+      return Scaffold(
+        backgroundColor: AppColors.backgroundGrey,
+        appBar: const CustomGradientAppBar(title: 'MY PROFILE'),
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                'Failed to load profile data',
+                style: AppFonts.sectionHeading.copyWith(fontSize: 14),
               ),
-            ),
-          ];
-        },
-        body: TabBarView(
-          controller: _tabController,
-          children: [
-            _buildTabContent(const PersonalDetailsSection()),
-            _buildTabContent(const EducationInformationSection()),
-            _buildTabContent(const DocumentsSection()),
-          ],
+              const SizedBox(height: 8),
+              ElevatedButton(
+                onPressed: () => context.read<ProfileProvider>().reload(),
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    }
+
+    final showInitialLoader = isLoading && !hasProfileData;
+
+    return Scaffold(
+          backgroundColor: AppColors.backgroundGrey,
+          appBar: const CustomGradientAppBar(title: 'MY PROFILE'),
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              NestedScrollView(
+            headerSliverBuilder: (context, innerBoxIsScrolled) {
+              return [
+                const SliverToBoxAdapter(
+                  child: _ProfileHeader(),
+                ),
+                const SliverToBoxAdapter(
+                  child: _ProfileCompletionCard(),
+                ),
+                const SliverToBoxAdapter(
+                  child: _ProfileLogoutSection(),
+                ),
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _StickyTabBarDelegate(
+                    TabBar(
+                      controller: _tabController,
+                      labelColor: AppColors.primaryGreen,
+                      unselectedLabelColor: AppColors.textSecondary,
+                      indicatorColor: AppColors.primaryGreen,
+                      indicatorWeight: 2.5,
+                      labelStyle: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                      tabs: const [
+                        Tab(text: 'Personal'),
+                        Tab(text: 'Education'),
+                        Tab(text: 'Documents'),
+                      ],
+                    ),
+                  ),
+                ),
+              ];
+            },
+            body: TabBarView(
+              controller: _tabController,
+              children: [
+                _buildTabContent(
+                  Selector<ProfileProvider, int>(
+                    selector: (_, provider) => provider.personalCompletion,
+                    builder: (_, personalProgress, __) => PersonalDetailsSection(
+                      key: const ValueKey<String>('profile_personal_form'),
+                      personalProgress: personalProgress,
+                    ),
+                  ),
+                ),
+                _buildTabContent(
+                  Selector<ProfileProvider, int>(
+                    selector: (_, provider) => provider.educationalCompletion,
+                    builder: (_, educationProgress, __) => EducationInformationSection(
+                      key: const ValueKey<String>('profile_education_form'),
+                      educationProgress: educationProgress,
+                    ),
+                  ),
+                ),
+                _buildTabContent(
+                  Selector<ProfileProvider, _DocumentsTabData>(
+                    selector: (_, provider) => _DocumentsTabData(
+                      progress: provider.documentsCompletion,
+                      documents: provider.documents,
+                    ),
+                    builder: (_, data, __) => DocumentsSection(
+                      key: const ValueKey<String>('profile_documents'),
+                      documentsProgress: data.progress,
+                      documents: data.documents,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+              if (showInitialLoader)
+                const ColoredBox(
+                  color: AppColors.backgroundGrey,
+                  child: Center(
+                    child: CircularProgressIndicator(color: AppColors.primaryGreen),
+                  ),
+                ),
+            ],
+          ),
+        );
   }
 
   Widget _buildTabContent(Widget child) {
@@ -100,7 +180,38 @@ class _ProfileViewState extends State<ProfileView> with SingleTickerProviderStat
     );
   }
 
-  Widget _buildProfileHeader() {
+}
+
+class _DocumentsTabData {
+  const _DocumentsTabData({required this.progress, required this.documents});
+
+  final int progress;
+  final List<Map<String, dynamic>> documents;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is _DocumentsTabData &&
+        other.progress == progress &&
+        other.documents.length == documents.length;
+  }
+
+  @override
+  int get hashCode => Object.hash(progress, documents.length);
+}
+
+class _ProfileHeader extends StatelessWidget {
+  const _ProfileHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final displayName = context.select<ProfileProvider, String>((p) {
+      final name = p.displayName.trim();
+      return name.isEmpty ? 'User' : name;
+    });
+    final imagePath = context.select<ProfileProvider, String>((p) => p.profileImagePath);
+    final imageUrl = MediaUrlResolver.getProfileAvatarUrl(imagePath);
+
     return Container(
       width: double.infinity,
       color: Colors.white,
@@ -109,27 +220,11 @@ class _ProfileViewState extends State<ProfileView> with SingleTickerProviderStat
         children: [
           Stack(
             children: [
-              Container(
-                width: 100,
-                height: 100,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.cardBorder, width: 2),
-                ),
-                child: ClipOval(
-                  child: Image.network(
-                    'https://i.pravatar.cc/300',
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => Container(
-                      color: AppColors.backgroundGrey,
-                      child: const Icon(
-                        Icons.person,
-                        color: AppColors.textMuted,
-                        size: 50,
-                      ),
-                    ),
-                  ),
-                ),
+              UserAvatar(
+                name: displayName,
+                imageUrl: imageUrl.isEmpty ? null : imageUrl,
+                size: 100,
+                fontSize: 36,
               ),
               Positioned(
                 bottom: 0,
@@ -147,20 +242,79 @@ class _ProfileViewState extends State<ProfileView> with SingleTickerProviderStat
           ),
           const SizedBox(height: 12),
           Text(
-            'Ahmad',
+            displayName,
             style: AppFonts.metricValue.copyWith(fontSize: 20),
           ),
           const SizedBox(height: 4),
           Text(
-            'Aspiring Data Scientist',
+            'Youth Profile',
             style: AppFonts.detailLabel,
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildCompleteionCard() {
+class _ProfileLogoutSection extends StatelessWidget {
+  const _ProfileLogoutSection();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSizes.p16, 0, AppSizes.p16, AppSizes.p8),
+      child: OutlinedButton.icon(
+        onPressed: () => LogoutHelper.confirmAndLogout(context),
+        icon: const Icon(Icons.logout_rounded, size: 20),
+        label: const Text('Logout'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.red,
+          side: const BorderSide(color: Colors.red),
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileCompletionCard extends StatelessWidget {
+  const _ProfileCompletionCard();
+
+  Color _completionColor(int value) {
+    if (value == 100) return const Color(0xFF10B981);
+    if (value >= 75) return const Color(0xFF3B82F6);
+    if (value >= 50) return const Color(0xFFF59E0B);
+    if (value >= 25) return const Color(0xFFF97316);
+    return const Color(0xFFEF4444);
+  }
+
+  Widget _completionLegend(String label, int value) {
+    return Row(
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: _completionColor(value),
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text('$label: ', style: AppFonts.detailLabel.copyWith(fontSize: 11, color: AppColors.textPrimary)),
+        Text('$value%', style: AppFonts.detailLabel.copyWith(fontSize: 11, color: AppColors.textPrimary)),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final overall = context.select<ProfileProvider, int>((p) => p.overallCompletion);
+    final personal = context.select<ProfileProvider, int>((p) => p.personalCompletion);
+    final educational = context.select<ProfileProvider, int>((p) => p.educationalCompletion);
+    final documents = context.select<ProfileProvider, int>((p) => p.documentsCompletion);
+    final overallPercent = (overall.clamp(0, 100) / 100).toDouble();
+
     return Container(
       margin: const EdgeInsets.all(AppSizes.p16),
       padding: const EdgeInsets.all(AppSizes.p16),
@@ -186,7 +340,7 @@ class _ProfileViewState extends State<ProfileView> with SingleTickerProviderStat
                 style: AppFonts.sectionHeading.copyWith(fontSize: 13),
               ),
               Text(
-                '35%',
+                '$overall%',
                 style: AppFonts.sectionHeading.copyWith(
                   color: AppColors.primaryGreen,
                   fontSize: 13,
@@ -196,16 +350,21 @@ class _ProfileViewState extends State<ProfileView> with SingleTickerProviderStat
           ),
           const SizedBox(height: 8),
           LinearProgressIndicator(
-            value: 0.35,
+            value: overallPercent,
             backgroundColor: AppColors.cardBorder,
             valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primaryGreen),
-            minHeight: 6,
-            borderRadius: BorderRadius.circular(3),
+            minHeight: 8,
+            borderRadius: BorderRadius.circular(4),
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Add your academic background to reach 100%!',
-            style: AppFonts.detailLabel.copyWith(fontSize: 10),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 14,
+            runSpacing: 6,
+            children: [
+              _completionLegend('Personal Info', personal),
+              _completionLegend('Education', educational),
+              _completionLegend('Documents', documents),
+            ],
           ),
         ],
       ),

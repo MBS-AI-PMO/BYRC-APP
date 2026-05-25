@@ -155,6 +155,12 @@ class AppFonts {
     height: 1.5,
   );
 
+  static const TextStyle authButtonLabel = TextStyle(
+    color: Colors.white,
+    fontSize: 16.0,
+    fontWeight: FontWeight.bold,
+  );
+
   static const TextStyle heroTitle = TextStyle(
     color: Colors.white,
     fontSize: 24.0,
